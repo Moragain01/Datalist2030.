@@ -1,0 +1,291 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Extracteur Comptes / Mots de passe</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif;
+      margin: 0; padding: 20px; max-width: 960px; margin-inline: auto;
+      background: #f7f8fa; color: #222;
+    }
+    h1 { font-size: 1.4em; margin-top: 0; }
+    h2 { font-size: 1.1em; margin: 20px 0 8px; }
+    textarea {
+      width: 100%; height: 130px; padding: 10px;
+      font-family: ui-monospace, Consolas, monospace;
+      border: 1px solid #ccc; border-radius: 6px; resize: vertical;
+    }
+    table {
+      border-collapse: collapse; width: 100%; margin-top: 10px;
+      background: #fff; border-radius: 6px; overflow: hidden;
+      box-shadow: 0 1px 3px rgba(0,0,0,.08);
+    }
+    th, td { border: 1px solid #e2e2e2; padding: 8px 10px; text-align: left; }
+    th { background: #f0f2f5; font-weight: 600; }
+    tr:nth-child(even) td { background: #fafbfc; }
+    button {
+      padding: 8px 14px; margin: 0; cursor: pointer;
+      border: 1px solid #bbb; background: #fff; border-radius: 6px;
+      font-size: 0.9em; transition: background .15s;
+    }
+    button:hover { background: #eef1f5; }
+    button.danger { color: #b00; border-color: #e0b4b4; }
+    button.danger:hover { background: #fdeaea; }
+    input { padding: 7px 10px; border: 1px solid #ccc; border-radius: 6px; }
+    .toolbar {
+      margin-top: 10px; display: flex; flex-wrap: wrap;
+      gap: 8px; align-items: center;
+    }
+    .counter { margin-left: auto; color: #666; font-size: 0.9em; }
+    .hidden { display: none; }
+    label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9em; }
+  </style>
+</head>
+<body>
+
+  <h1>🔐 Extracteur Comptes / Mots de passe</h1>
+
+  <h2>1. Collez vos textes ici</h2>
+  <textarea id="inputText" placeholder="account : user1 password : pass1&#10;account : user2 password : pass2"></textarea>
+  <div class="toolbar">
+    <button onclick="extraire(false)">Extraire (ajouter)</button>
+    <button onclick="extraire(true)">Extraire (remplacer)</button>
+    <label><input type="checkbox" id="maskToggle" onchange="toggleMask()"> Masquer les mots de passe</label>
+  </div>
+
+  <h2>2. Résultat</h2>
+  <table id="tableResultat">
+    <thead>
+      <tr>
+        <th>Compte</th>
+        <th>Mot de passe</th>
+        <th style="width:120px">Action</th>
+      </tr>
+    </thead>
+    <tbody></tbody>
+  </table>
+
+  <div class="toolbar">
+    <input id="newAccount" placeholder="Nouveau compte">
+    <input id="newPassword" placeholder="Nouveau mot de passe" type="password">
+    <button onclick="ajouterLigne()">+ Ajouter</button>
+  </div>
+
+  <div class="toolbar">
+    <button onclick="exporterPDF()">📄 PDF</button>
+    <button onclick="exporterCSV()">📊 CSV</button>
+    <button onclick="exporterJSON()">🧾 JSON</button>
+    <button onclick="exporterTXT()">📝 TXT</button>
+    <button onclick="importerFichier()">⬆ Importer JSON</button>
+    <input type="file" id="fileImport" class="hidden" accept=".json" onchange="traiterImport(event)">
+    <button class="danger" onclick="viderTout()">🗑 Tout effacer</button>
+    <span class="counter" id="counter">0 ligne(s)</span>
+  </div>
+
+  <script>
+    const tbody = document.querySelector('#tableResultat tbody');
+    const STORAGE_KEY = 'comptes_mdp_v1';
+    let masquer = false;
+
+    /* ========== EXTRACTION ========== */
+    function extraire(remplacer) {
+      const texte = document.getElementById('inputText').value;
+      if (remplacer) tbody.innerHTML = '';
+
+      const regex = /account\s*:\s*([^\s,;\n]+)\s*password\s*:\s*([^\s,;\n]+)/gi;
+      let match, count = 0;
+
+      while ((match = regex.exec(texte)) !== null) {
+        ajouterLigne(match[1], match[2], false);
+        count++;
+      }
+
+      if (count === 0) alert("Aucune paire account/password trouvée.");
+      else { sauvegarder(); mettreAJourCompteur(); }
+    }
+
+    /* ========== AJOUT / SUPPRESSION ========== */
+    function ajouterLigne(account = null, password = null, save = true) {
+      const acc = account !== null ? account : document.getElementById('newAccount').value.trim();
+      const pwd = password !== null ? password : document.getElementById('newPassword').value.trim();
+      if (!acc || !pwd) {
+        if (save) alert("Veuillez remplir le compte et le mot de passe.");
+        return;
+      }
+
+      const tr = document.createElement('tr');
+      tr.dataset.account = acc;
+      tr.dataset.password = pwd;
+      tr.innerHTML = `
+        <td>${escapeHtml(acc)}</td>
+        <td class="pwd">${masquer ? '••••••••' : escapeHtml(pwd)}</td>
+        <td><button class="danger" onclick="supprimerLigne(this)">Supprimer</button></td>
+      `;
+      tbody.appendChild(tr);
+
+      document.getElementById('newAccount').value = '';
+      document.getElementById('newPassword').value = '';
+
+      if (save) { sauvegarder(); mettreAJourCompteur(); }
+    }
+
+    function supprimerLigne(btn) {
+      const tr = btn.closest('tr');
+      if (confirm(`Supprimer le compte "${tr.dataset.account}" ?`)) {
+        tr.remove(); sauvegarder(); mettreAJourCompteur();
+      }
+    }
+
+    function viderTout() {
+      if (tbody.children.length === 0) return;
+      if (confirm("Effacer TOUTES les lignes ?")) {
+        tbody.innerHTML = ''; sauvegarder(); mettreAJourCompteur();
+      }
+    }
+
+    /* ========== MASQUAGE ========== */
+    function toggleMask() {
+      masquer = document.getElementById('maskToggle').checked;
+      document.querySelectorAll('#tableResultat tbody tr').forEach(tr => {
+        tr.querySelector('.pwd').textContent = masquer ? '••••••••' : tr.dataset.password;
+      });
+    }
+
+    /* ========== SAUVEGARDE ========== */
+    function sauvegarder() {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(recupererDonnees()));
+    }
+
+    function charger() {
+      try {
+        const data = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+        data.forEach(d => ajouterLigne(d.account, d.password, false));
+        mettreAJourCompteur();
+      } catch (e) { console.warn("Erreur chargement:", e); }
+    }
+
+    function recupererDonnees() {
+      const data = [];
+      document.querySelectorAll('#tableResultat tbody tr').forEach(tr => {
+        data.push({ account: tr.dataset.account, password: tr.dataset.password });
+      });
+      return data;
+    }
+
+    /* ========== EXPORTS ========== */
+    function exporterCSV() {
+      const data = recupererDonnees();
+      if (!data.length) return alert("Rien à exporter.");
+      const lignes = ["Compte;Mot de passe"];
+      data.forEach(d => lignes.push(`${d.account};${d.password}`));
+      telecharger(lignes.join('\n'), 'comptes.csv', 'text/csv;charset=utf-8;');
+    }
+
+    function exporterJSON() {
+      const data = recupererDonnees();
+      if (!data.length) return alert("Rien à exporter.");
+      telecharger(JSON.stringify(data, null, 2), 'comptes.json', 'application/json');
+    }
+
+    function exporterTXT() {
+      const data = recupererDonnees();
+      if (!data.length) return alert("Rien à exporter.");
+      const lignes = data.map(d => `${d.account} : ${d.password}`);
+      telecharger(lignes.join('\n'), 'comptes.txt', 'text/plain;charset=utf-8;');
+    }
+
+    /* ========== EXPORT PDF (sans librairie externe) ========== */
+    function exporterPDF() {
+      const data = recupererDonnees();
+      if (!data.length) return alert("Rien à exporter.");
+
+      // Construction du HTML imprimable
+      const lignesHtml = data.map(d => `
+        <tr>
+          <td>${escapeHtml(d.account)}</td>
+          <td>${escapeHtml(d.password)}</td>
+        </tr>
+      `).join('');
+
+      const date = new Date().toLocaleString('fr-FR');
+      const html = `
+        <!DOCTYPE html>
+        <html lang="fr">
+        <head>
+          <meta charset="UTF-8">
+          <title>Comptes exportés</title>
+          <style>
+            body { font-family: Arial, sans-serif; padding: 24px; color: #222; }
+            h1 { font-size: 18px; margin-bottom: 4px; }
+            .date { color: #666; font-size: 12px; margin-bottom: 20px; }
+            table { border-collapse: collapse; width: 100%; }
+            th, td { border: 1px solid #999; padding: 6px 10px; text-align: left; font-size: 13px; }
+            th { background: #eee; }
+            @media print { button { display: none; } }
+          </style>
+        </head>
+        <body>
+          <h1>Liste des comptes</h1>
+          <div class="date">Généré le ${date}</div>
+          <table>
+            <thead><tr><th>Compte</th><th>Mot de passe</th></tr></thead>
+            <tbody>${lignesHtml}</tbody>
+          </table>
+          <script>window.onload = () => window.print();<\/script>
+        </body>
+        </html>
+      `;
+
+      // Ouvrir dans une nouvelle fenêtre → l'utilisateur peut "Enregistrer en PDF"
+      const win = window.open('', '_blank');
+      if (!win) return alert("Autorisez les pop-ups pour exporter en PDF.");
+      win.document.write(html);
+      win.document.close();
+    }
+
+    /* ========== IMPORT ========== */
+    function importerFichier() { document.getElementById('fileImport').click(); }
+
+    function traiterImport(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          const data = JSON.parse(ev.target.result);
+          if (!Array.isArray(data)) throw new Error("Format invalide");
+          data.forEach(d => ajouterLigne(d.account, d.password, false));
+          sauvegarder(); mettreAJourCompteur();
+        } catch (err) { alert("Fichier invalide : " + err.message); }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    }
+
+    /* ========== UTILITAIRES ========== */
+    function telecharger(contenu, nom, type) {
+      const blob = new Blob([contenu], { type });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = nom;
+      a.click();
+      URL.revokeObjectURL(a.href);
+    }
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, c => ({
+        '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
+      }[c]));
+    }
+
+    function mettreAJourCompteur() {
+      document.getElementById('counter').textContent = `${tbody.children.length} ligne(s)`;
+    }
+
+    charger();
+  </script>
+</body>
+</html>
