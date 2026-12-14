@@ -34,12 +34,18 @@
     button:hover { background: #eef1f5; }
     button.danger { color: #b00; border-color: #e0b4b4; }
     button.danger:hover { background: #fdeaea; }
+    button.save { background: #2e7d32; color: #fff; border-color: #1b5e20; font-weight: 600; }
+    button.save:hover { background: #256428; }
     input { padding: 7px 10px; border: 1px solid #ccc; border-radius: 6px; }
     .toolbar {
       margin-top: 10px; display: flex; flex-wrap: wrap;
       gap: 8px; align-items: center;
     }
+    .toolbar.sep {
+      margin-top: 25px; border-top: 1px solid #ddd; padding-top: 15px;
+    }
     .counter { margin-left: auto; color: #666; font-size: 0.9em; }
+    .status { color: #2e7d32; font-weight: 500; font-size: 0.9em; }
     .hidden { display: none; }
     label { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9em; }
   </style>
@@ -53,6 +59,7 @@
   <div class="toolbar">
     <button onclick="extraire(false)">Extraire (ajouter)</button>
     <button onclick="extraire(true)">Extraire (remplacer)</button>
+    <button onclick="nettoyerDoublons()">🧹 Nettoyer les doublons</button>
     <label><input type="checkbox" id="maskToggle" onchange="toggleMask()"> Masquer les mots de passe</label>
   </div>
 
@@ -85,6 +92,11 @@
     <span class="counter" id="counter">0 ligne(s)</span>
   </div>
 
+  <div class="toolbar sep">
+    <button class="save" onclick="enregistrerManuel()">💾 Enregistrer les données</button>
+    <span id="saveStatus" class="status"></span>
+  </div>
+
   <script>
     const tbody = document.querySelector('#tableResultat tbody');
     const STORAGE_KEY = 'comptes_mdp_v1';
@@ -95,7 +107,6 @@
       const texte = document.getElementById('inputText').value;
       if (remplacer) tbody.innerHTML = '';
 
-      // Récupère tous les comptes et tous les mots de passe dans l'ordre
       const comptes   = [...texte.matchAll(/account\s*:\s*([^\s,;\n]+)/gi)].map(m => m[1]);
       const passwords = [...texte.matchAll(/password\s*:\s*([^\s,;\n]+)/gi)].map(m => m[1]);
 
@@ -109,8 +120,43 @@
         ajouterLigne(comptes[i], passwords[i], false);
       }
 
+      // Suppression automatique des doublons stricts
+      nettoyerDoublonsSilencieux();
+
       sauvegarder();
       mettreAJourCompteur();
+    }
+
+    /* ========== ANTI-DOUBLONS (strict : compte + mot de passe) ========== */
+    function cleDoublon(tr) {
+      const acc = tr.dataset.account.trim().toLowerCase();
+      const pwd = tr.dataset.password.trim();
+      return `${acc}||${pwd}`;
+    }
+
+    function nettoyerDoublonsSilencieux() {
+      const lignes = [...document.querySelectorAll('#tableResultat tbody tr')];
+      const vus = new Set();
+      lignes.forEach(tr => {
+        const cle = cleDoublon(tr);
+        if (vus.has(cle)) tr.remove();
+        else vus.add(cle);
+      });
+    }
+
+    function nettoyerDoublons() {
+      const avant = tbody.children.length;
+      nettoyerDoublonsSilencieux();
+      const apres = tbody.children.length;
+      const supprimes = avant - apres;
+
+      if (supprimes > 0) {
+        sauvegarder();
+        mettreAJourCompteur();
+        alert(`✅ ${supprimes} doublon(s) strict(s) supprimé(s).`);
+      } else {
+        alert("Aucun doublon strict détecté.");
+      }
     }
 
     /* ========== AJOUT / SUPPRESSION ========== */
@@ -163,6 +209,13 @@
     /* ========== SAUVEGARDE ========== */
     function sauvegarder() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(recupererDonnees()));
+    }
+
+    function enregistrerManuel() {
+      sauvegarder();
+      const status = document.getElementById('saveStatus');
+      status.textContent = `✅ Enregistré à ${new Date().toLocaleTimeString('fr-FR')}`;
+      setTimeout(() => { status.textContent = ''; }, 3000);
     }
 
     function charger() {
@@ -262,6 +315,7 @@
           const data = JSON.parse(ev.target.result);
           if (!Array.isArray(data)) throw new Error("Format invalide");
           data.forEach(d => ajouterLigne(d.account, d.password, false));
+          nettoyerDoublonsSilencieux();
           sauvegarder(); mettreAJourCompteur();
         } catch (err) { alert("Fichier invalide : " + err.message); }
       };
