@@ -49,7 +49,7 @@
   <h1>🔐 Extracteur Comptes / Mots de passe</h1>
 
   <h2>1. Collez vos textes ici</h2>
-  <textarea id="inputText" placeholder="account : user1 password : pass1&#10;account : user2 password : pass2"></textarea>
+  <textarea id="inputText" placeholder="[-] Account : user1&#10;[-] Password : pass1&#10;[-] Account : user2&#10;[-] Password : pass2"></textarea>
   <div class="toolbar">
     <button onclick="extraire(false)">Extraire (ajouter)</button>
     <button onclick="extraire(true)">Extraire (remplacer)</button>
@@ -95,16 +95,22 @@
       const texte = document.getElementById('inputText').value;
       if (remplacer) tbody.innerHTML = '';
 
-      const regex = /account\s*:\s*([^\s,;\n]+)\s*password\s*:\s*([^\s,;\n]+)/gi;
-      let match, count = 0;
+      // Récupère tous les comptes et tous les mots de passe dans l'ordre
+      const comptes   = [...texte.matchAll(/account\s*:\s*([^\s,;\n]+)/gi)].map(m => m[1]);
+      const passwords = [...texte.matchAll(/password\s*:\s*([^\s,;\n]+)/gi)].map(m => m[1]);
 
-      while ((match = regex.exec(texte)) !== null) {
-        ajouterLigne(match[1], match[2], false);
-        count++;
+      const nb = Math.min(comptes.length, passwords.length);
+      if (nb === 0) {
+        alert("Aucune paire account/password trouvée.");
+        return;
       }
 
-      if (count === 0) alert("Aucune paire account/password trouvée.");
-      else { sauvegarder(); mettreAJourCompteur(); }
+      for (let i = 0; i < nb; i++) {
+        ajouterLigne(comptes[i], passwords[i], false);
+      }
+
+      sauvegarder();
+      mettreAJourCompteur();
     }
 
     /* ========== AJOUT / SUPPRESSION ========== */
@@ -197,12 +203,11 @@
       telecharger(lignes.join('\n'), 'comptes.txt', 'text/plain;charset=utf-8;');
     }
 
-    /* ========== EXPORT PDF (sans librairie externe) ========== */
+    /* ========== EXPORT PDF ========== */
     function exporterPDF() {
       const data = recupererDonnees();
       if (!data.length) return alert("Rien à exporter.");
 
-      // Construction du HTML imprimable
       const lignesHtml = data.map(d => `
         <tr>
           <td>${escapeHtml(d.account)}</td>
@@ -239,7 +244,6 @@
         </html>
       `;
 
-      // Ouvrir dans une nouvelle fenêtre → l'utilisateur peut "Enregistrer en PDF"
       const win = window.open('', '_blank');
       if (!win) return alert("Autorisez les pop-ups pour exporter en PDF.");
       win.document.write(html);
